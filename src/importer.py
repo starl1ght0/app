@@ -167,6 +167,10 @@ def import_all(conn: sqlite3.Connection) -> Tuple[bool, List[str]]:
         products_df,
         ["discount", "скидка", "действующая_скидка", "действующая"],
     )
+    photo_col = _guess_col(
+        products_df,
+        ["photo", "фото", "image", "картинка", "picture", "изображение"],
+    )
 
     if not name_col or not price_col:
         raise ValueError(
@@ -191,8 +195,11 @@ def import_all(conn: sqlite3.Connection) -> Tuple[bool, List[str]]:
         except Exception:
             return default
 
-    # image map: if there is a numeric index in sku/name, try match 1.jpg..10.jpg
-    image_dir_files = [f for f in os.listdir(IMPORT_DIR) if re.fullmatch(r"\d+\.jpg", f) or re.fullmatch(r"\d+\.JPG", f)]
+    image_dir_files = [
+        f
+        for f in os.listdir(IMPORT_DIR)
+        if re.fullmatch(r"\d+\.(jpg|jpeg|png|JPG|JPEG|PNG)", f, flags=re.IGNORECASE)
+    ]
     image_by_num = {}
     for f in image_dir_files:
         image_by_num[int(re.findall(r"(\d+)", f)[0])] = f
@@ -229,17 +236,12 @@ def import_all(conn: sqlite3.Connection) -> Tuple[bool, List[str]]:
         if discount_col:
             discount = _to_float(row.get(discount_col, 0.0), 0.0)
 
-        image_file = None
-        m = re.search(r"(\d+)", nm)
-        if m:
-            n = int(m.group(1))
-            image_file = image_by_num.get(n)
-
-        if not image_file and sku:
-            m2 = re.search(r"(\d+)", sku)
-            if m2:
-                n = int(m2.group(1))
-                image_file = image_by_num.get(n)
+        image_file = _resolve_product_image(
+            row.get(photo_col) if photo_col else None,
+            image_by_num,
+            sku,
+            nm,
+        )
 
         conn.execute(
             """
@@ -363,6 +365,97 @@ def import_all(conn: sqlite3.Connection) -> Tuple[bool, List[str]]:
     messages.append(f"Импортированы строки заказов: {inserted_orders}")
 
     return True, messages
+
+
+def _resolve_product_image(
+    photo_value,
+    image_by_num: Dict[int, str],
+    sku: Optional[str],
+    name: str,
+) -> Optional[str]:
+    """Получить имя файла фото из колонки Excel или по номеру в папке import."""
+    if photo_value is not None and not (isinstance(photo_value, float) and pd.isna(photo_value)):
+        raw = str(photo_value).strip()
+        if raw and raw.lower() != "nan":
+            if not re.search(r"\.(jpg|jpeg|png)$", raw, re.IGNORECASE):
+                if re.fullmatch(r"\d+", raw):
+                    raw = f"{raw}.jpg"
+            for candidate in (raw, raw.lower(), raw.upper()):
+                path = os.path.join(IMPORT_DIR, candidate)
+                if os.path.isfile(path):
+                    return os.path.basename(path)
+            m = re.search(r"(\d+)", raw)
+            if m:
+                found = image_by_num.get(int(m.group(1)))
+                if found:
+                    return found
+
+    for text in (sku, name):
+        if not text:
+            continue
+        m = re.search(r"(\d+)", str(text))
+        if m:
+            found = image_by_num.get(int(m.group(1)))
+            if found:
+                return found
+    return None
+
+
+def sync_product_images(conn: sqlite3.Connection) -> List[str]:
+    """Обновить пути к фото из Tovar.xlsx (для уже существующей БД)."""
+    messages: List[str] = []
+    products_path = os.path.join(IMPORT_DIR, "Tovar.xlsx")
+    if not os.path.isfile(products_path):
+        return messages
+
+    products_df = _read_xlsx(products_path)
+    sku_col = _guess_col(products_df, ["sku", "артикул", "id", "код"])
+    photo_col = _guess_col(
+        products_df,
+        ["photo", "фото", "image", "картинка", "picture", "изображение"],
+    )
+    if not sku_col or not photo_col:
+        return messages
+
+    image_dir_files = [
+        f
+        for f in os.listdir(IMPORT_DIR)
+        if re.fullmatch(r"\d+\.(jpg|jpeg|png|JPG|JPEG|PNG)", f, flags=re.IGNORECASE)
+    ]
+    image_by_num = {}
+    for f in image_dir_files:
+        image_by_num[int(re.findall(r"(\d+)", f)[0])] = f
+
+    updated = 0
+    for _, row in products_df.iterrows():
+        sku = None
+        sv = row.get(sku_col, None)
+        if sv is not None and not (isinstance(sv, float) and pd.isna(sv)):
+            sku_str = str(sv).strip()
+            if sku_str and sku_str.lower() != "nan":
+                sku = sku_str
+
+        if not sku:
+            continue
+
+        image_file = _resolve_product_image(
+            row.get(photo_col),
+            image_by_num,
+            sku,
+            "",
+        )
+        if image_file:
+            cur = conn.execute(
+                "UPDATE products SET image_file=? WHERE sku=?",
+                (image_file, sku),
+            )
+            if cur.rowcount:
+                updated += 1
+
+    conn.commit()
+    if updated:
+        messages.append(f"Обновлены фото товаров: {updated}")
+    return messages
 
 
 def sync_product_discounts(conn: sqlite3.Connection) -> List[str]:

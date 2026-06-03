@@ -62,11 +62,24 @@ def load_logo_photo(master: tk.Widget, max_width: int = 180):
     return None
 
 
+def _find_import_image(image_file: str) -> str | None:
+    direct = get_import_path(image_file)
+    if os.path.isfile(direct):
+        return direct
+    folder = os.path.dirname(direct)
+    target = os.path.basename(image_file).lower()
+    if os.path.isdir(folder):
+        for name in os.listdir(folder):
+            if name.lower() == target:
+                return os.path.join(folder, name)
+    return None
+
+
 def load_product_photo(master: tk.Widget, image_file: str | None, size: tuple[int, int] = (140, 100)):
     if not image_file:
         return None
-    path = get_import_path(image_file)
-    if not os.path.isfile(path):
+    path = _find_import_image(image_file)
+    if not path:
         return None
     try:
         from PIL import Image, ImageTk
