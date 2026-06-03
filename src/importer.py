@@ -163,6 +163,10 @@ def import_all(conn: sqlite3.Connection) -> Tuple[bool, List[str]]:
     qty_col = _guess_col(products_df, ["quantity", "количество", "qty", "остаток", "stock"])
     sku_col = _guess_col(products_df, ["sku", "артикул", "id", "код"])
     desc_col = _guess_col(products_df, ["description", "описание", "comment"])
+    discount_col = _guess_col(
+        products_df,
+        ["discount", "скидка", "действующая_скидка", "действующая"],
+    )
 
     if not name_col or not price_col:
         raise ValueError(
@@ -221,6 +225,10 @@ def import_all(conn: sqlite3.Connection) -> Tuple[bool, List[str]]:
             if dv is not None and not (isinstance(dv, float) and pd.isna(dv)):
                 description = str(dv)
 
+        discount = 0.0
+        if discount_col:
+            discount = _to_float(row.get(discount_col, 0.0), 0.0)
+
         image_file = None
         m = re.search(r"(\d+)", nm)
         if m:
@@ -235,16 +243,17 @@ def import_all(conn: sqlite3.Connection) -> Tuple[bool, List[str]]:
 
         conn.execute(
             """
-            INSERT INTO products(sku, name, description, price, quantity, image_file)
-            VALUES (?,?,?,?,?,?)
+            INSERT INTO products(sku, name, description, price, quantity, image_file, discount_percent)
+            VALUES (?,?,?,?,?,?,?)
             ON CONFLICT(sku) DO UPDATE SET
                 name=excluded.name,
                 description=excluded.description,
                 price=excluded.price,
                 quantity=excluded.quantity,
-                image_file=excluded.image_file
+                image_file=excluded.image_file,
+                discount_percent=excluded.discount_percent
             """,
-            (sku, nm, description, pr, qty, image_file),
+            (sku, nm, description, pr, qty, image_file, discount),
         )
         inserted_products += 1
 
@@ -354,4 +363,52 @@ def import_all(conn: sqlite3.Connection) -> Tuple[bool, List[str]]:
     messages.append(f"Импортированы строки заказов: {inserted_orders}")
 
     return True, messages
+
+
+def sync_product_discounts(conn: sqlite3.Connection) -> List[str]:
+    """Обновить скидки из Tovar.xlsx (для уже существующей БД)."""
+    messages: List[str] = []
+    products_path = os.path.join(IMPORT_DIR, "Tovar.xlsx")
+    if not os.path.isfile(products_path):
+        return messages
+
+    products_df = _read_xlsx(products_path)
+    sku_col = _guess_col(products_df, ["sku", "артикул", "id", "код"])
+    discount_col = _guess_col(
+        products_df,
+        ["discount", "скидка", "действующая_скидка", "действующая"],
+    )
+    if not discount_col:
+        return messages
+
+    updated = 0
+    for _, row in products_df.iterrows():
+        discount = 0.0
+        dv = row.get(discount_col, 0.0)
+        if dv is not None and not (isinstance(dv, float) and pd.isna(dv)):
+            try:
+                discount = float(str(dv).replace(",", "."))
+            except Exception:
+                discount = 0.0
+
+        sku = None
+        if sku_col:
+            sv = row.get(sku_col, None)
+            if sv is not None and not (isinstance(sv, float) and pd.isna(sv)):
+                sku_str = str(sv).strip()
+                if sku_str and sku_str.lower() != "nan":
+                    sku = sku_str
+
+        if sku:
+            cur = conn.execute(
+                "UPDATE products SET discount_percent=? WHERE sku=?",
+                (discount, sku),
+            )
+            if cur.rowcount:
+                updated += 1
+
+    conn.commit()
+    if updated:
+        messages.append(f"Обновлены скидки товаров: {updated}")
+    return messages
 

@@ -29,7 +29,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name='Shoes',
+    name='Обувь',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -40,5 +40,6 @@ exe = EXE(
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
+    icon='import/Icon.ico',
 )
 

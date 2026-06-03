@@ -12,35 +12,81 @@ DISCOUNT_DARK_BG = "#2E8B57"  # если скидка > 15%
 
 FONT_FAMILY = "Times New Roman"
 
+ICON_ICO = os.path.join("import", "Icon.ico")
+ICON_PNG = os.path.join("import", "Icon.png")
+ICON_JPG = os.path.join("import", "Icon.JPG")
+
 
 def get_resource_path(rel_path: str) -> str:
     """Return absolute path to resource, working for dev + PyInstaller."""
-    # PyInstaller sets sys._MEIPASS at runtime
     base_path = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     return os.path.join(base_path, rel_path)
 
 
-def apply_font_to_tk_widget(widget: tk.Widget, size: int = 12, weight: str = "normal"):
+def get_import_path(filename: str) -> str:
+    return get_resource_path(os.path.join("import", filename))
+
+
+def product_card_bg(discount_percent: float) -> str:
+    if discount_percent is not None and float(discount_percent) > 15:
+        return DISCOUNT_DARK_BG
+    return MAIN_BG
+
+
+def set_window_icon(window: tk.Tk | tk.Toplevel) -> None:
     try:
-        widget.configure(font=(FONT_FAMILY, size, weight))
-    except tk.TclError:
-        # Some ttk widgets don't accept font via this way
+        window.iconbitmap(get_resource_path(ICON_ICO))
+    except Exception:
         pass
+
+
+def load_logo_photo(master: tk.Widget, max_width: int = 180):
+    """Load store logo without changing colors; scale only proportionally."""
+    try:
+        from PIL import Image, ImageTk
+
+        for logo_name in ("Icon.png", "Icon.PNG", "Icon.JPG", "Icon.jpg"):
+            path = get_import_path(logo_name)
+            if os.path.isfile(path):
+                img = Image.open(path)
+                w, h = img.size
+                if w > max_width:
+                    scale = max_width / float(w)
+                    w = max_width
+                    h = int(h * scale)
+                    img = img.resize((w, h), Image.Resampling.LANCZOS)
+                photo = ImageTk.PhotoImage(img, master=master)
+                return photo
+    except Exception:
+        pass
+    return None
+
+
+def load_product_photo(master: tk.Widget, image_file: str | None, size: tuple[int, int] = (140, 100)):
+    if not image_file:
+        return None
+    path = get_import_path(image_file)
+    if not os.path.isfile(path):
+        return None
+    try:
+        from PIL import Image, ImageTk
+
+        img = Image.open(path)
+        img.thumbnail(size, Image.Resampling.LANCZOS)
+        return ImageTk.PhotoImage(img, master=master)
+    except Exception:
+        return None
 
 
 def configure_ttk_style() -> ttk.Style:
-    """Configure ttk Theme/Style."""
     style = ttk.Style()
 
-    # Custom frame style for accent background
     try:
         style.configure("Accent.TFrame", background=ACCENT_BG)
+        style.configure("Main.TFrame", background=MAIN_BG)
     except tk.TclError:
         pass
 
-
-    # Prefer a theme that supports mapping.
-    # On some systems only 'clam' supports better colors.
     try:
         style.theme_use("clam")
     except tk.TclError:
@@ -53,11 +99,10 @@ def configure_ttk_style() -> ttk.Style:
         foreground="#000000",
     )
 
-    # Treeview
     style.configure(
         "Treeview",
         font=(FONT_FAMILY, 12),
-        rowheight=24,
+        rowheight=26,
         background=MAIN_BG,
         fieldbackground=MAIN_BG,
         foreground="#000000",
@@ -68,17 +113,39 @@ def configure_ttk_style() -> ttk.Style:
         background=ACCENT_BG,
         foreground="#000000",
     )
+    style.map(
+        "Treeview",
+        background=[("selected", ACCENT_COLOR)],
+    )
 
-    # Notebook tabs (best-effort)
+    style.configure(
+        "TNotebook",
+        background=ACCENT_BG,
+    )
     style.configure(
         "TNotebook.Tab",
         font=(FONT_FAMILY, 12, "bold"),
-        padding=(12, 6),
+        padding=(14, 8),
         background=ACCENT_BG,
         foreground="#000000",
     )
+    style.map(
+        "TNotebook.Tab",
+        background=[("selected", ACCENT_COLOR)],
+    )
 
-    # Buttons
+    style.configure(
+        "Accent.TButton",
+        font=(FONT_FAMILY, 12, "bold"),
+        padding=(14, 8),
+        background=ACCENT_COLOR,
+    )
+    style.map(
+        "Accent.TButton",
+        background=[("active", ACCENT_COLOR)],
+        foreground=[("disabled", "#888888")],
+    )
+
     style.configure(
         "TButton",
         font=(FONT_FAMILY, 12),
@@ -94,14 +161,52 @@ def configure_ttk_style() -> ttk.Style:
     return style
 
 
-def pack_header(master: tk.Widget, text: str):
+def pack_header(master: tk.Widget, text: str, bg: str = MAIN_BG):
     header = tk.Label(
         master,
         text=text,
-        bg=MAIN_BG,
+        bg=bg,
         fg="#000000",
-        font=(FONT_FAMILY, 18, "bold"),
+        font=(FONT_FAMILY, 20, "bold"),
     )
-    header.pack(fill="x", padx=12, pady=(12, 6))
+    header.pack(fill="x", padx=14, pady=(12, 4))
     return header
 
+
+def pack_accent_strip(master: tk.Widget, height: int = 8, color: str = ACCENT_BG):
+    strip = tk.Frame(master, bg=color, height=height)
+    strip.pack(fill="x")
+    return strip
+
+
+def pack_store_banner(master: tk.Widget, title: str, subtitle: str = ""):
+    """Logo + title block for the main form (guideline: logo on main screen)."""
+    banner = tk.Frame(master, bg=MAIN_BG)
+    banner.pack(fill="x", padx=14, pady=(0, 6))
+
+    photo = load_logo_photo(banner, max_width=200)
+    if photo is not None:
+        master._logo_photo = photo  # prevent GC
+        tk.Label(banner, image=photo, bg=MAIN_BG).pack(side="left", padx=(0, 16))
+
+    text_block = tk.Frame(banner, bg=MAIN_BG)
+    text_block.pack(side="left", fill="y")
+    tk.Label(
+        text_block,
+        text=title,
+        bg=MAIN_BG,
+        fg="#000000",
+        font=(FONT_FAMILY, 22, "bold"),
+        anchor="w",
+    ).pack(anchor="w")
+    if subtitle:
+        tk.Label(
+            text_block,
+            text=subtitle,
+            bg=MAIN_BG,
+            fg="#333333",
+            font=(FONT_FAMILY, 12),
+            anchor="w",
+        ).pack(anchor="w", pady=(4, 0))
+
+    return banner
