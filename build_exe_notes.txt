@@ -1,0 +1,7 @@
+Следующие шаги для сборки .exe после правок UI:
+1) Остановить запущенные процессы python.
+2) В терминале: pyinstaller --clean --noconfirm --onefile --windowed -n "Обувь" src/app.py
+3) Полученный exe заменит файл в папке dist/.
+
+Примечание: pyinstaller.spec уже содержит datas=[('import','import')], но пересборка с --clean гарантирует перенос PNG/ICO.
+
