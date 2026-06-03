@@ -8,51 +8,58 @@ from .ui_theme import (
     ACCENT_COLOR,
     FONT_FAMILY,
     pack_header,
+    pack_accent_strip,
     configure_ttk_style,
+    set_window_icon,
+    load_logo_photo,
 )
-
 
 
 class LoginWindow(tk.Tk):
     def __init__(self, on_success):
         super().__init__()
         self.on_success = on_success
-        # Title (window)
-        self.title("Авторизация")
-        self.geometry("420x270")
+        self.title("Авторизация — ООО «Обувь»")
+        self.geometry("480x360")
         self.resizable(False, False)
 
-        # App icon (optional, if present)
-        try:
-            import os
-            from .ui_theme import get_resource_path
-            self.iconbitmap(get_resource_path(os.path.join("import", "Icon.ico")))
-        except Exception:
-            pass
-
-        # Ttk style for consistent fonts/colors
+        set_window_icon(self)
         configure_ttk_style()
-
-        # Screen background
         self.configure(bg=MAIN_BG)
 
-        # Internal header (screen title required by spec)
         pack_header(self, "Авторизация")
+        pack_accent_strip(self, height=8, color=ACCENT_COLOR)
 
-        header_strip = tk.Frame(self, bg=ACCENT_COLOR, height=6)
-        header_strip.pack(fill="x", padx=0)
+        top = tk.Frame(self, bg=MAIN_BG)
+        top.pack(fill="x", padx=20, pady=(4, 12))
 
-        frame = tk.Frame(self, bg=MAIN_BG)
+        photo = load_logo_photo(top, max_width=120)
+        if photo is not None:
+            self._logo_photo = photo
+            tk.Label(top, image=photo, bg=MAIN_BG).pack(side="left", padx=(0, 14))
 
-        frame.pack(expand=True, fill="both", padx=16, pady=(6, 16))
+        tk.Label(
+            top,
+            text="Добро пожаловать в интернет-магазин обуви",
+            bg=MAIN_BG,
+            fg="#000000",
+            font=(FONT_FAMILY, 13),
+            wraplength=280,
+            justify="left",
+        ).pack(side="left", fill="y")
+
+        form_outer = tk.Frame(self, bg=ACCENT_BG)
+        form_outer.pack(expand=True, fill="both", padx=16, pady=(0, 16))
+
+        frame = tk.Frame(form_outer, bg=MAIN_BG)
+        frame.pack(expand=True, fill="both", padx=12, pady=12)
 
         tk.Label(frame, text="Логин", bg=MAIN_BG, fg="#000000", font=(FONT_FAMILY, 12)).grid(
-            row=0, column=0, sticky="w"
+            row=0, column=0, sticky="w", pady=4
         )
         tk.Label(frame, text="Пароль", bg=MAIN_BG, fg="#000000", font=(FONT_FAMILY, 12)).grid(
-            row=1, column=0, sticky="w"
+            row=1, column=0, sticky="w", pady=4
         )
-
 
         self.login_var = tk.StringVar()
         self.pw_var = tk.StringVar()
@@ -75,12 +82,10 @@ class LoginWindow(tk.Tk):
 
         self.login_entry.grid(row=0, column=1, sticky="ew", padx=(10, 0))
         self.pw_entry.grid(row=1, column=1, sticky="ew", padx=(10, 0))
-
         frame.grid_columnconfigure(1, weight=1)
 
-        btn_frame = tk.Frame(frame, bg=ACCENT_BG)
-        btn_frame.grid(row=2, column=0, columnspan=2, pady=(18, 0), sticky="ew")
-
+        btn_frame = tk.Frame(frame, bg=MAIN_BG)
+        btn_frame.grid(row=2, column=0, columnspan=2, pady=(20, 0), sticky="ew")
 
         tk.Button(
             btn_frame,
@@ -88,30 +93,31 @@ class LoginWindow(tk.Tk):
             command=self.try_login,
             bg=ACCENT_COLOR,
             activebackground=ACCENT_COLOR,
-            font=(FONT_FAMILY, 12),
+            font=(FONT_FAMILY, 12, "bold"),
             relief="raised",
-        ).pack(side="left", ipadx=12)
+            padx=16,
+            pady=4,
+        ).pack(side="left")
         tk.Button(
             btn_frame,
             text="Гость",
             command=self.login_guest,
-            bg="#E6E6E6",
-            activebackground="#E6E6E6",
+            bg=ACCENT_BG,
+            activebackground=ACCENT_BG,
             font=(FONT_FAMILY, 12),
             relief="raised",
-        ).pack(side="right", ipadx=12)
-
+            padx=16,
+            pady=4,
+        ).pack(side="right")
 
         self.bind("<Return>", lambda e: self.try_login())
 
     def login_guest(self):
-        # For guest just login; next window will be created by app
         self.on_success({"role": "guest", "login": "guest", "user_id": None})
-
-
-
-
-
+        try:
+            self.destroy()
+        except tk.TclError:
+            pass
 
     def try_login(self):
         login = self.login_var.get().strip()
@@ -138,11 +144,7 @@ class LoginWindow(tk.Tk):
 
         user_id, login_db, role = row
         self.on_success({"role": role, "login": login_db, "user_id": user_id})
-        # Close only if window still exists
         try:
             self.destroy()
         except tk.TclError:
             pass
-        
-
-

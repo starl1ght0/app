@@ -53,10 +53,18 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             description TEXT,
             price REAL NOT NULL,
             quantity INTEGER NOT NULL DEFAULT 0,
-            image_file TEXT
+            image_file TEXT,
+            discount_percent REAL NOT NULL DEFAULT 0
         )
         """
     )
+
+    try:
+        conn.execute(
+            "ALTER TABLE products ADD COLUMN discount_percent REAL NOT NULL DEFAULT 0"
+        )
+    except sqlite3.OperationalError:
+        pass
 
     conn.execute(
         """
